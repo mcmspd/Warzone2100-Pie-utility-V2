@@ -326,6 +326,7 @@ function initDOMElements() {
   el.btnUvFlipH = document.getElementById('btn-uv-flip-h');
   el.btnUvFlipV = document.getElementById('btn-uv-flip-v');
   el.btnUvRotCw = document.getElementById('btn-uv-rot-cw');
+  el.btnUvCycle = document.getElementById('btn-uv-cycle');
   el.btnUvReset = document.getElementById('btn-uv-reset');
 
   el.viewportStats = document.getElementById('viewport-stats');
@@ -4127,6 +4128,26 @@ function initEventListeners() {
           poly.rawUVs[i].u = isPie2 ? Math.round(p.u * 256.0) : parseFloat(p.u.toFixed(6));
           poly.rawUVs[i].v = isPie2 ? Math.round(p.v * 256.0) : parseFloat(p.v.toFixed(6));
         });
+      });
+    });
+  }
+
+  if (el.btnUvCycle) {
+    el.btnUvCycle.addEventListener('click', () => {
+      applyUvTransformation((poly) => {
+        // Cycle UV assignment: Blue(idx0)<-Red(idx2), Green(idx1)<-Blue(idx0), Red(idx2)<-Green(idx1).
+        // Snapshot first: in-place permute without copies would clobber a source before it is read.
+        // Raw values pass through verbatim, so PIE2 ints and PIE3 floats both survive untouched.
+        const oldNorm = poly.normUVs.map(p => ({ u: p.u, v: p.v }));
+        const oldRaw = poly.rawUVs.map(p => ({ u: p.u, v: p.v }));
+        for (let i = 0; i < 3; i++) {
+          const srcN = oldNorm[(i + 2) % 3];
+          const srcR = oldRaw[(i + 2) % 3];
+          poly.normUVs[i].u = srcN.u;
+          poly.normUVs[i].v = srcN.v;
+          poly.rawUVs[i].u = srcR.u;
+          poly.rawUVs[i].v = srcR.v;
+        }
       });
     });
   }
