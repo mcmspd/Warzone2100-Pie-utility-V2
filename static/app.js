@@ -3911,7 +3911,7 @@ function initEventListeners() {
   if (el.btnModeCreatePoly) el.btnModeCreatePoly.addEventListener('click', () => setInspectionMode('create_poly'));
   if (el.btnModeCreatePoint) el.btnModeCreatePoint.addEventListener('click', () => setInspectionMode('create_point'));
   if (el.btnModeTransform) el.btnModeTransform.addEventListener('click', () => setInspectionMode('transform'));
-  if (el.btnModeEditUV) el.btnModeEditUV.classList.toggle('active', false);
+  if (el.btnModeEditUV) el.btnModeEditUV.addEventListener('click', () => setInspectionMode('edit_uv'));
 
   if (el.btnResetCreatePoly) el.btnResetCreatePoly.addEventListener('click', () => resetCreatePolyState());
   if (el.btnExitCreatePoly) el.btnExitCreatePoly.addEventListener('click', () => setInspectionMode('faces'));
