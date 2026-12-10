@@ -774,6 +774,22 @@ async function buildMpAssemblyPlan(file, rec) {
     for (const wid of (Array.isArray(rec.weapons) ? rec.weapons : [])) {
       asWeapon(await lookupStats('weapons', wid), wid);
     }
+    // Sensor turret (e.g. Wide-Spectrum Sensor Fortress is sensor-only, no
+    // weapons): mount mountModel + sensorModel into a slot like a weapon.
+    if (rec.sensorID) {
+      const srec = await lookupStats('sensor', rec.sensorID);
+      if (srec) {
+        const m = asPie(srec.mountModel), b = asPie(srec.sensorModel || srec.model);
+        plan.weapons.push({
+          name: srec.name || rec.sensorID, id: rec.sensorID,
+          mountName: m && m.pieName, mountPath: m && m.piePath,
+          barrelName: b && b.pieName, barrelPath: b && b.piePath,
+          muzzleName: null
+        });
+      } else {
+        plan.notes.push(`sensor ${rec.sensorID} not in sensor stats`);
+      }
+    }
   } else if (base === 'templates.json') {
     try {
       const bodyRec = await lookupStats('body', rec.body);

@@ -11,11 +11,12 @@ const state = {
   piePath: 'warzone2100/Struct_Mod/stwpfcan.pie',
   textureImage: null,
   textureName: 'page-12-player-buildings.png',
-  mode: 'faces', // 'faces' | 'vertices' | 'create_poly' | 'edit_uv' | 'transform'
+  mode: 'faces', // 'faces' | 'vertices' | 'create_poly' | 'edit_uv' | 'transform' | 'poly_transform'
   hoveredFaceIndex: null,
   pinnedFaceIndex: null,
   hoveredVertexIndex: null,
   pinnedVertexIndex: null,
+  vertSel: [], // Vertices-mode multi-select (point indices for bulk Y edit)
   hoverSource: null, // '3d' | 'text' | 'canvas' | null
   activeLineEl: null,
   activeVertexLineEl: null,
@@ -54,6 +55,11 @@ const state = {
   transform: {
     selected: [], // array of PIE point indices
     hoveredPtIndex: null
+  },
+
+  // Transform Polygons Mode State (polygon multi-select + Duplicate/Move)
+  polyTransform: {
+    selected: [] // array of PIE polygon indices
   },
 
   // UV Direct Editing on Tileset State
@@ -235,6 +241,11 @@ let createPointIndicatorGroup = null;
 let createPointStem = null;
 let transformPreviewGroup = null;
 let transformPreviewMarkers = [];
+// Translucent overlay triangles marking polygons selected in Transform Polys mode
+let polySelGroup = null;
+// Ghost preview triangles showing the Duplicate/Move result in Transform Polys mode
+let polyPreviewGroup = null;
+let polyPreviewMeshes = [];
 let verticesPointCloud = null;
 let hoveredVertexMesh = null;
 let currentTexture = null;
@@ -255,8 +266,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
 function initDOMElements() {
   el.modelSelect = document.getElementById('model-select');
-  el.modelItemTag = document.getElementById('model-item-tag');
-  el.paneItemTag = document.getElementById('pane-item-tag');
   el.modelSearchInput = document.getElementById('model-search-input');
   el.btnClearModelSearch = document.getElementById('btn-clear-model-search');
   el.modelSearchSuggestions = document.getElementById('model-search-suggestions');
@@ -276,7 +285,6 @@ function initDOMElements() {
 
   el.btnOpenPie = document.getElementById('btn-open-pie');
   el.btnOpenTex = document.getElementById('btn-open-tex');
-  el.btnFixWinding = document.getElementById('btn-fix-winding');
   el.fileInputPie = document.getElementById('file-input-pie');
   el.fileInputTex = document.getElementById('file-input-tex');
 
@@ -293,6 +301,7 @@ function initDOMElements() {
   el.btnModeCreatePoly = document.getElementById('btn-mode-create-poly');
   el.btnModeCreatePoint = document.getElementById('btn-mode-create-point');
   el.btnModeTransform = document.getElementById('btn-mode-transform');
+  el.btnModePolyTransform = document.getElementById('btn-mode-poly-transform');
   el.btnModeEditUV = document.getElementById('btn-mode-edit-uv');
 
   el.createPolyBar = document.getElementById('create-poly-bar');
@@ -307,13 +316,24 @@ function initDOMElements() {
   el.btnExitCreatePoly = document.getElementById('btn-exit-create-poly');
 
   el.createPointBar = document.getElementById('create-point-bar');
+  el.viewportSplitLeft = document.getElementById('viewport-split-left');
   el.transformBar = document.getElementById('transform-bar');
   el.transformStep = document.getElementById('transform-step');
   el.tsPivot = document.getElementById('ts-pivot');
-  el.btnApplyTransform = document.getElementById('btn-apply-transform');
+  el.btnTransformDuplicate = document.getElementById('btn-transform-duplicate');
+  el.btnTransformMove = document.getElementById('btn-transform-move');
   el.btnSelectAllTransform = document.getElementById('btn-select-all-transform');
   el.btnClearTransform = document.getElementById('btn-clear-transform');
   el.btnExitTransform = document.getElementById('btn-exit-transform');
+
+  el.polyTransformBar = document.getElementById('poly-transform-bar');
+  el.polyTransformStep = document.getElementById('poly-transform-step');
+  el.ptPivot = document.getElementById('pt-pivot');
+  el.btnPolyDuplicate = document.getElementById('btn-poly-duplicate');
+  el.btnPolyMove = document.getElementById('btn-poly-move');
+  el.btnPolySelectAll = document.getElementById('btn-poly-select-all');
+  el.btnPolyClear = document.getElementById('btn-poly-clear');
+  el.btnPolyExit = document.getElementById('btn-poly-exit');
 
   el.createPointStep = document.getElementById('create-point-step');
   el.chipPointCoords = document.getElementById('chip-point-coords');
@@ -325,7 +345,6 @@ function initDOMElements() {
   el.chkSnapPixels = document.getElementById('chk-snap-pixels');
   el.btnUvFlipH = document.getElementById('btn-uv-flip-h');
   el.btnUvFlipV = document.getElementById('btn-uv-flip-v');
-  el.btnUvRotCw = document.getElementById('btn-uv-rot-cw');
   el.btnUvCycle = document.getElementById('btn-uv-cycle');
   el.btnUvReset = document.getElementById('btn-uv-reset');
 
@@ -419,7 +438,7 @@ function initDOMElements() {
  * -------------------------------------------------------------
  */
 function init3DScene() {
-  container3D = document.getElementById('threejs-canvas-container');
+  container3D = document.getElementById('viewport-split-right');
   const width = container3D.clientWidth;
   const height = container3D.clientHeight;
 
@@ -705,15 +724,29 @@ function init3DScene() {
   transformPreviewGroup.visible = false;
   scene.add(transformPreviewGroup);
 
+  // Transform Polygons selection overlay (orange translucent triangles)
+  polySelGroup = new THREE.Group();
+  polySelGroup.name = 'PolyTransformSelectionGroup';
+  polySelGroup.visible = false;
+  scene.add(polySelGroup);
+
+  // Transform Polygons ghost preview (green translucent triangles at the
+  // Duplicate/Move result position — same geometry both ops would produce)
+  polyPreviewGroup = new THREE.Group();
+  polyPreviewGroup.name = 'PolyTransformPreviewGroup';
+  polyPreviewGroup.visible = false;
+  scene.add(polyPreviewGroup);
+
   // 3D Canvas Events
   renderer.domElement.addEventListener('mousemove', on3DMouseMove);
   renderer.domElement.addEventListener('mouseleave', () => {
     if (state.mode === 'vertices') {
       onHoverVertex(null, '3d');
-    } else if (state.mode === 'faces' || state.mode === 'edit_uv') {
+    } else if (state.mode === 'faces' || state.mode === 'edit_uv' || state.mode === 'poly_transform') {
       onHoverFace(null, '3d');
     } else if (state.mode === 'create_poly') {
       state.createPoly.hoveredPtIndex = null;
+      if (hoveredVertexMesh) hoveredVertexMesh.visible = false;
       updateCreatePolyPreview();
     } else if (state.mode === 'create_point') {
       if (createPointPreviewGroup) createPointPreviewGroup.visible = false;
@@ -828,16 +861,19 @@ function on3DMouseMove(event) {
   }
 
   if (state.mode === 'create_poly') {
+    // Picking cursor only: the point-cloud marker shows the hover target.
+    // Inspector vertex highlighting (text scroll, HUD) stays in Points Mode.
     const closestIdx = getClosestVertexToMouse(event, 36);
-    if (closestIdx !== null) {
-      state.createPoly.hoveredPtIndex = closestIdx;
-      onHoverVertex(closestIdx, '3d', event);
-      updateCreatePolyPreview();
-    } else {
-      state.createPoly.hoveredPtIndex = null;
-      onHoverVertex(null, '3d');
-      updateCreatePolyPreview();
+    state.createPoly.hoveredPtIndex = closestIdx;
+    if (closestIdx !== null && state.pieData && state.pieData.points[closestIdx]) {
+      const pt = state.pieData.points[closestIdx];
+      hoveredVertexMesh.position.set(toViewportX(pt.x), pt.y, pt.z);
+      hoveredVertexMesh.visible = true;
+      updateHoveredVertexMeshScale();
+    } else if (hoveredVertexMesh) {
+      hoveredVertexMesh.visible = false;
     }
+    updateCreatePolyPreview();
     return;
   }
 
@@ -863,7 +899,8 @@ function on3DMouseMove(event) {
       hoveredVertexMesh.visible = false;
     }
     return;
-  } else {
+  } else if (state.mode === 'faces') {
+    // Polygon hover highlighting lives only in Polygon Mode.
     if (!mainMesh) return;
     const intersects = raycaster.intersectObject(mainMesh);
     if (intersects.length > 0) {
@@ -873,6 +910,11 @@ function on3DMouseMove(event) {
     } else {
       onHoverFace(null, '3d');
     }
+  } else {
+    // Any other mode: no face hover. A pin set by clicking inside
+    // Edit-UV mode is that mode's working selection and is preserved
+    // by onHoverFace's pin guard.
+    onHoverFace(null, '3d');
   }
 }
 
@@ -1676,6 +1718,21 @@ function buildModelGeometry(pieData) {
     updateTransformPreview();
   }
 
+  // Keep polygon-transform selection valid across geometry rebuilds
+  if (state.mode === 'poly_transform' && state.pieData) {
+    state.polyTransform.selected = state.polyTransform.selected.filter(i => i >= 0 && i < polys.length);
+    updatePolyTransformOverlay();
+    updatePolyTransformStats();
+    updatePolyTransformPreview();
+  }
+
+  // Keep vertices multi-select valid across geometry rebuilds
+  if (state.mode === 'vertices' && state.pieData) {
+    state.vertSel = state.vertSel.filter(i => i >= 0 && i < points.length);
+    updateVertSelColors();
+    updateVertStats();
+  }
+
   // Connectors Visualizer
   buildConnectorsVisualizer(pieData.connectors);
 
@@ -2178,10 +2235,12 @@ function renderTextView(pieData, rawText) {
     row.appendChild(contentSpan);
 
     row.addEventListener('mouseenter', () => {
+      // Inspector hover highlighting is mode-locked: polygon lines glow
+      // only in Polygon Mode, point lines only in Points Mode.
       if (row.dataset.polyIndex !== undefined) {
-        onHoverFace(parseInt(row.dataset.polyIndex, 10), 'text');
+        if (state.mode === 'faces') onHoverFace(parseInt(row.dataset.polyIndex, 10), 'text');
       } else if (row.dataset.pointIndex !== undefined) {
-        onHoverVertex(parseInt(row.dataset.pointIndex, 10), 'text');
+        if (state.mode === 'vertices') onHoverVertex(parseInt(row.dataset.pointIndex, 10), 'text');
       } else {
         if (state.mode === 'vertices') {
           onHoverVertex(null, 'text');
@@ -2193,9 +2252,15 @@ function renderTextView(pieData, rawText) {
 
     row.addEventListener('click', () => {
       if (row.dataset.polyIndex !== undefined) {
-        togglePinFace(parseInt(row.dataset.polyIndex, 10));
+        // Pinning from text is allowed where a polygon can be worked on:
+        // Polygon Mode inspects it, Edit-UV Mode edits its UVs.
+        if (state.mode === 'faces' || state.mode === 'edit_uv') {
+          togglePinFace(parseInt(row.dataset.polyIndex, 10));
+        }
       } else if (row.dataset.pointIndex !== undefined) {
-        togglePinVertex(parseInt(row.dataset.pointIndex, 10));
+        if (state.mode === 'vertices') {
+          toggleVertSel(parseInt(row.dataset.pointIndex, 10));
+        }
       }
     });
 
@@ -2575,7 +2640,7 @@ function updateHUD(polyIndex, mouseEvent) {
   if (polyIndex === null || !state.pieData) {
     if (state.mode === 'faces' || state.mode === 'edit_uv') {
       if (el.hudTooltip) el.hudTooltip.style.display = 'none';
-      el.viewportStats.textContent = (state.mode === 'edit_uv') ? 'Edit UV Mode: Drag UV dots on tileset texture' : 'Faces Mode: Hover or click any polygon face to inspect';
+      el.viewportStats.textContent = (state.mode === 'edit_uv') ? 'Edit UV Mode: Drag UV dots on tileset texture' : 'Polygon Mode: Hover or click any polygon face to inspect';
       el.texHoverInfo.innerHTML = 'Hovered: <span class="highlight">None</span>';
     }
     return;
@@ -2597,6 +2662,22 @@ function updateHUD(polyIndex, mouseEvent) {
  * -------------------------------------------------------------
  */
 function onHoverVertex(vertIndex, source, mouseEvent) {
+  // Vertices multi-select: hover tracks freely, never blocked by selection.
+  // Selection is shown by gold point-cloud color, not by freezing hover.
+  if (state.mode === 'vertices' && source === '3d') {
+    state.hoveredVertexIndex = vertIndex;
+    state.hoverSource = source;
+    update3DVertexHighlight(vertIndex);
+    if (vertIndex !== null) {
+      updateTextVertexHighlight(vertIndex, source);
+      updateVertexHUD(vertIndex, mouseEvent);
+    } else {
+      updateTextVertexHighlight(null, source);
+      if (el.hudTooltip) el.hudTooltip.style.display = 'none';
+      updateVertStats();
+    }
+    return;
+  }
   if (state.pinnedVertexIndex !== null) {
     if (source !== 'force' && source !== 'pin') {
       return;
@@ -2622,6 +2703,60 @@ function togglePinVertex(vertIndex) {
   state.pinnedVertexIndex = vertIndex;
   showToast(`Pinned Vertex #${vertIndex} (Press Esc to unpin)`);
   onHoverVertex(vertIndex, 'pin');
+}
+
+/**
+ * Vertices-mode multi-select for bulk Y edit.
+ * Click toggles membership; selection drives gold highlight + Y panel.
+ */
+function toggleVertSel(vertIndex) {
+  if (!state.pieData || !state.pieData.points[vertIndex]) return;
+  const sel = state.vertSel;
+  const at = sel.indexOf(vertIndex);
+  if (at >= 0) {
+    sel.splice(at, 1);
+  } else {
+    sel.push(vertIndex);
+  }
+  // Keep single-pin HUD in sync for backwards compat (delete, inspect).
+  state.pinnedVertexIndex = sel.length > 0 ? sel[sel.length - 1] : null;
+  onHoverVertex(state.pinnedVertexIndex, 'pin');
+  updateVertSelColors();
+  updateVertStats();
+}
+
+function clearVertSel() {
+  state.vertSel = [];
+  state.pinnedVertexIndex = null;
+  state.hoveredVertexIndex = null;
+  if (hoveredVertexMesh) hoveredVertexMesh.visible = false;
+  resetPointCloudColors();
+  updateVertStats();
+}
+
+function updateVertSelColors() {
+  if (!verticesPointCloud || !verticesPointCloud.geometry) return;
+  const colAttr = verticesPointCloud.geometry.attributes.color;
+  if (!colAttr || !state.pieData) return;
+  const sel = new Set(state.vertSel);
+  const n = Math.min(colAttr.count, state.pieData.points.length);
+  for (let i = 0; i < n; i++) {
+    if (sel.has(i)) {
+      colAttr.setXYZ(i, 1.0, 0.75, 0.1); // gold = selected
+    } else {
+      colAttr.setXYZ(i, 0.22, 0.74, 0.97); // cyan = unselected
+    }
+  }
+  colAttr.needsUpdate = true;
+}
+
+function updateVertStats() {
+  const n = state.vertSel.length;
+  if (state.mode === 'vertices' && el.viewportStats) {
+    el.viewportStats.textContent = n > 0
+      ? `Points Mode: ${n} vertex${n === 1 ? '' : 'es'} selected`
+      : 'Points Mode: Hover or click any vertex point in 3D';
+  }
 }
 
 function update3DVertexHighlight(vertIndex) {
@@ -2677,7 +2812,7 @@ function updateVertexHUD(vertIndex, mouseEvent) {
   if (vertIndex === null || !state.pieData || !state.pieData.points[vertIndex]) {
     if (state.mode === 'vertices') {
       if (el.hudTooltip) el.hudTooltip.style.display = 'none';
-      el.viewportStats.textContent = 'Vertices Mode: Hover over any vertex point in 3D or in POINTS block';
+      el.viewportStats.textContent = 'Points Mode: Hover over any vertex point in 3D or in POINTS block';
     }
     return;
   }
@@ -2832,7 +2967,7 @@ function onSelectPointForPoly(vertIndex) {
       { u: 0.50, v: 0.75 }
     ];
 
-    // Add polygon into PIE text with automatic winding validation
+    // Add polygon into PIE text preserving exact click order (no winding fix)
     const updatedText = PieParser.addPolygon(state.rawText, p0, p1, p2, rawUVs, '200', state.pieData ? state.pieData.points : null);
     state.rawText = updatedText;
     const newParsed = PieParser.parse(updatedText);
@@ -3018,30 +3153,8 @@ function computeTransformPivot() {
 }
 
 const _transformEuler = { e: null, v: null };
-// Plane normal from the first three non-collinear selected points.
-// Returns a unit {x,y,z} or null when the selection is a single point,
-// empty, or collinear (caller falls back to uniform 3D scaling).
-function computeSelectionPlaneNormal() {
-  if (!state.pieData || state.transform.selected.length < 3) return null;
-  // Search all selected points for a non-collinear triple.
-  const all = state.transform.selected
-    .map(idx => state.pieData.points[idx])
-    .filter(Boolean);
-  for (let i = 0; i < all.length; i++) {
-    for (let j = i + 1; j < all.length; j++) {
-      const ax = all[j].x - all[i].x, ay = all[j].y - all[i].y, az = all[j].z - all[i].z;
-      for (let k = j + 1; k < all.length; k++) {
-        const bx = all[k].x - all[i].x, by = all[k].y - all[i].y, bz = all[k].z - all[i].z;
-        const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-        const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-        if (len > 1e-9) return { x: nx / len, y: ny / len, z: nz / len };
-      }
-    }
-  }
-  return null;
-}
 
-function applyTransformToPoint(pt, pivot, params, planeNormal) {
+function applyTransformToPoint(pt, pivot, params) {
   if (!_transformEuler.e) {
     _transformEuler.e = new THREE.Euler(0, 0, 0, 'XYZ');
     _transformEuler.v = new THREE.Vector3();
@@ -3049,17 +3162,9 @@ function applyTransformToPoint(pt, pivot, params, planeNormal) {
   const deg2rad = Math.PI / 180;
   _transformEuler.e.set(params.rx * deg2rad, params.ry * deg2rad, params.rz * deg2rad);
 
-  // Uniform scale in the selection plane: scale the in-plane component only,
-  // leaving the distance along the plane normal untouched. Without a valid
-  // plane this degrades to uniform 3D scaling about the pivot.
+  // Uniform 3D scale about the pivot: X, Y and Z all scale together.
   let dx = pt.x - pivot.x, dy = pt.y - pivot.y, dz = pt.z - pivot.z;
-  if (planeNormal && params.s !== 1) {
-    const along = dx * planeNormal.x + dy * planeNormal.y + dz * planeNormal.z;
-    const k = params.s - 1;
-    dx += k * (dx - along * planeNormal.x);
-    dy += k * (dy - along * planeNormal.y);
-    dz += k * (dz - along * planeNormal.z);
-  } else if (params.s !== 1) {
+  if (params.s !== 1) {
     dx *= params.s; dy *= params.s; dz *= params.s;
   }
 
@@ -3130,7 +3235,6 @@ function updateTransformPreview() {
 
   const pivot = computeTransformPivot();
   const params = readTransformParams();
-  const planeNormal = computeSelectionPlaneNormal();
 
   // Grow marker pool as needed (shared geometry/material)
   while (transformPreviewMarkers.length < sel.length) {
@@ -3147,7 +3251,7 @@ function updateTransformPreview() {
     if (i < sel.length) {
       const pt = state.pieData.points[sel[i]];
       if (pt) {
-        const np = applyTransformToPoint(pt, pivot, params, planeNormal);
+        const np = applyTransformToPoint(pt, pivot, params);
         m.position.set(toViewportX(np.x), np.y, np.z);
         m.visible = true;
       } else {
@@ -3165,17 +3269,22 @@ function updateTransformStats() {
   if (el.transformStep) {
     el.transformStep.textContent = `Click vertices in 3D viewport to select (${n} selected)`;
   }
-  if (el.btnApplyTransform) {
-    el.btnApplyTransform.textContent = n > 0 ? `Create ${n} point${n === 1 ? '' : 's'}` : 'Create points';
+  if (el.btnTransformDuplicate) {
+    el.btnTransformDuplicate.textContent = n > 0 ? `Duplicate ${n}` : 'Duplicate';
+  }
+  if (el.btnTransformMove) {
+    el.btnTransformMove.textContent = n > 0 ? `Move ${n}` : 'Move';
   }
   if (state.mode === 'transform' && el.viewportStats) {
     el.viewportStats.textContent = n > 0
-      ? `Transform Mode: ${n} selected — adjust scale / rotate / move, then Create`
+      ? `Transform Mode: ${n} selected — adjust scale / rotate / move, then Duplicate or Move`
       : 'Transform Mode: Click vertices in 3D viewport to select';
   }
 }
 
-function applyTransformCreatePoints() {
+// Duplicate (Copy): generate new transformed points from the selection,
+// originals stay.
+function duplicateTransformedPoints() {
   if (!state.pieData || !state.rawText) {
     showToast('No PIE model loaded.');
     return;
@@ -3188,13 +3297,12 @@ function applyTransformCreatePoints() {
 
   const pivot = computeTransformPivot();
   const params = readTransformParams();
-  const planeNormal = computeSelectionPlaneNormal();
   let text = state.rawText;
   let created = 0;
   for (const idx of sel) {
     const pt = state.pieData.points[idx];
     if (!pt) continue;
-    const np = applyTransformToPoint(pt, pivot, params, planeNormal);
+    const np = applyTransformToPoint(pt, pivot, params);
     const result = PieParser.addPoint(text, np.x, np.y, np.z);
     text = result.text;
     created++;
@@ -3210,39 +3318,330 @@ function applyTransformCreatePoints() {
     renderTextView(newParsed, text);
     renderTileset();
     clearTransformSelection();
-    showToast(`Created ${created} transformed point${created === 1 ? '' : 's'}!`);
+    showToast(`Duplicated ${created} point${created === 1 ? '' : 's'} (originals kept)!`);
   } catch (err) {
     console.error('Error re-parsing PIE model after transform:', err);
     showToast('Error creating transformed points.');
   }
 }
 
-/**
- * Scan all polygons in current PIE model and fix any inverted winding (swapping 2nd/3rd vertex & UVs)
- * to ensure outward-facing normals for game engine back-face culling.
- */
-function fixAllPolygonWindingsAction() {
-  if (!state.pieData) {
+// Move (Cut + Paste): rewrite the selected vertices in place at the
+// transformed position.
+function moveTransformedPoints() {
+  if (!state.pieData || !state.rawText) {
     showToast('No PIE model loaded.');
     return;
   }
-  const { updatedText, fixedCount, zeroAreaCount } = PieParser.fixAllPolygonWindings(state.rawText, state.pieData);
-  if (fixedCount > 0 || zeroAreaCount > 0) {
-    state.rawText = updatedText;
-    if (el.textEditor) el.textEditor.value = updatedText;
-    try {
-      const newParsed = PieParser.parse(updatedText);
-      state.pieData = newParsed;
-      buildModelGeometry(newParsed);
-      renderTextView(newParsed, updatedText);
-      renderTileset();
-      showToast(`Corrected winding on ${fixedCount} face(s) to outward-facing normals!${zeroAreaCount > 0 ? ` (${zeroAreaCount} zero-area faces detected)` : ''}`);
-    } catch (err) {
-      console.error('Error re-parsing after winding fix:', err);
-    }
-  } else {
-    showToast('All polygon windings are already correctly facing outward!');
+  const sel = state.transform.selected.filter(idx => state.pieData.points[idx]);
+  if (sel.length === 0) {
+    showToast('Select at least one vertex first.');
+    return;
   }
+  const pivot = computeTransformPivot();
+  const params = readTransformParams();
+  const coords = {};
+  for (const idx of sel) {
+    const pt = state.pieData.points[idx];
+    if (!pt) continue;
+    coords[idx] = applyTransformToPoint(pt, pivot, params);
+  }
+  const result = PieParser.updatePointsXYZ(state.rawText, state.pieData, coords);
+  state.rawText = result.text;
+  if (el.textEditor) el.textEditor.value = result.text;
+  try {
+    const newParsed = PieParser.parse(result.text);
+    state.pieData = newParsed;
+    buildModelGeometry(newParsed);
+    renderTextView(newParsed, result.text);
+    renderTileset();
+    showToast(`Moved ${result.updatedCount} transformed point${result.updatedCount === 1 ? '' : 's'}!`);
+  } catch (err) {
+    console.error('Error re-parsing PIE model after transform move:', err);
+    showToast('Error moving transformed points.');
+  }
+}
+
+/**
+ * -------------------------------------------------------------
+ * Transform Polygons Mode: multi-select polygons, Duplicate or Move
+ * -------------------------------------------------------------
+ * Selection holds polygon indices. The affected point set is the union
+ * of vertices referenced by the selected polygons. Duplicate clones those
+ * vertices at the transformed position and appends new polygons carrying
+ * the same UVs (copy); Move rewrites the vertices in place (cut/paste,
+ * UVs stay glued to the texture).
+ */
+function polyTransformPointSet() {
+  const pts = new Set();
+  if (!state.pieData) return [];
+  for (const pi of state.polyTransform.selected) {
+    const poly = state.pieData.polygons[pi];
+    if (!poly) continue;
+    for (const vi of poly.points) pts.add(vi);
+  }
+  return [...pts].filter(i => state.pieData.points[i]);
+}
+
+function readPolyTransformParams() {
+  const num = (id, def) => {
+    const e = document.getElementById(id);
+    if (!e) return def;
+    const v = parseFloat(e.value);
+    return Number.isFinite(v) ? v : def;
+  };
+  return {
+    s: num('pt-s', 1),
+    rx: num('pt-rx', 0), ry: num('pt-ry', 0), rz: num('pt-rz', 0),
+    tx: num('pt-tx', 0), ty: num('pt-ty', 0), tz: num('pt-tz', 0),
+    pivotMode: el.ptPivot ? el.ptPivot.value : 'centroid'
+  };
+}
+
+function computePolyTransformPivot(pointSet) {
+  if (!state.pieData || pointSet.length === 0) return { x: 0, y: 0, z: 0 };
+  if (readPolyTransformParams().pivotMode === 'origin') return { x: 0, y: 0, z: 0 };
+  let cx = 0, cy = 0, cz = 0, n = 0;
+  for (const idx of pointSet) {
+    const pt = state.pieData.points[idx];
+    if (!pt) continue;
+    cx += pt.x; cy += pt.y; cz += pt.z; n++;
+  }
+  if (n === 0) return { x: 0, y: 0, z: 0 };
+  return { x: cx / n, y: cy / n, z: cz / n };
+}
+
+function updatePolyTransformOverlay() {
+  if (!polySelGroup) return;
+  while (polySelGroup.children.length > 0) {
+    const child = polySelGroup.children[0];
+    polySelGroup.remove(child);
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
+  }
+  const sel = state.polyTransform.selected;
+  if (state.mode !== 'poly_transform' || !state.pieData || sel.length === 0) {
+    polySelGroup.visible = false;
+    return;
+  }
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xf97316,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+    depthTest: false
+  });
+  for (const pi of sel) {
+    const poly = state.pieData.polygons[pi];
+    if (!poly) continue;
+    const p0 = state.pieData.points[poly.points[0]];
+    const p1 = state.pieData.points[poly.points[1]];
+    const p2 = state.pieData.points[poly.points[2]];
+    if (!p0 || !p1 || !p2) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+      toViewportX(p0.x), p0.y, p0.z,
+      toViewportX(p1.x), p1.y, p1.z,
+      toViewportX(p2.x), p2.y, p2.z
+    ]), 3));
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 9999;
+    polySelGroup.add(mesh);
+  }
+  polySelGroup.visible = polySelGroup.children.length > 0;
+}
+
+// Ghost preview of the Duplicate/Move result: green translucent triangles at
+// the transformed positions. Pooled meshes (one per selected polygon) with
+// in-place position updates, mirroring the Transform Points ghost markers.
+function updatePolyTransformPreview() {
+  if (!polyPreviewGroup) return;
+  const coords = (state.mode === 'poly_transform' && state.pieData)
+    ? computePolyTransformCoords()
+    : null;
+  const sel = state.polyTransform.selected.filter(pi =>
+    state.pieData && state.pieData.polygons[pi]);
+  if (!coords || sel.length === 0) {
+    polyPreviewGroup.visible = false;
+    polyPreviewMeshes.forEach(m => { m.visible = false; });
+    return;
+  }
+  while (polyPreviewMeshes.length < sel.length) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      color: 0x00ff00,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+      depthTest: false
+    }));
+    mesh.renderOrder = 9998;
+    mesh.visible = false;
+    polyPreviewGroup.add(mesh);
+    polyPreviewMeshes.push(mesh);
+  }
+  polyPreviewMeshes.forEach((mesh, i) => {
+    if (i < sel.length) {
+      const poly = state.pieData.polygons[sel[i]];
+      const c0 = poly && coords[poly.points[0]];
+      const c1 = poly && coords[poly.points[1]];
+      const c2 = poly && coords[poly.points[2]];
+      if (c0 && c1 && c2) {
+        const attr = mesh.geometry.attributes.position;
+        attr.setXYZ(0, toViewportX(c0.x), c0.y, c0.z);
+        attr.setXYZ(1, toViewportX(c1.x), c1.y, c1.z);
+        attr.setXYZ(2, toViewportX(c2.x), c2.y, c2.z);
+        attr.needsUpdate = true;
+        mesh.geometry.computeBoundingSphere();
+        mesh.visible = true;
+        return;
+      }
+    }
+    mesh.visible = false;
+  });
+  polyPreviewGroup.visible = true;
+}
+
+function togglePolyTransformSelection(polyIndex) {
+  if (!state.pieData || !state.pieData.polygons[polyIndex]) return;
+  const sel = state.polyTransform.selected;
+  const at = sel.indexOf(polyIndex);
+  if (at >= 0) {
+    sel.splice(at, 1);
+  } else {
+    sel.push(polyIndex);
+  }
+  updatePolyTransformOverlay();
+  updatePolyTransformStats();
+  updatePolyTransformPreview();
+}
+
+function clearPolyTransformSelection() {
+  state.polyTransform.selected = [];
+  updatePolyTransformOverlay();
+  updatePolyTransformStats();
+  updatePolyTransformPreview();
+}
+
+function updatePolyTransformStats() {
+  const n = state.polyTransform.selected.length;
+  const nPts = polyTransformPointSet().length;
+  if (el.polyTransformStep) {
+    el.polyTransformStep.textContent = `Click polygons in 3D viewport to select (${n} selected, ${nPts} vertices)`;
+  }
+  if (el.btnPolyDuplicate) {
+    el.btnPolyDuplicate.textContent = n > 0 ? `Duplicate ${n}` : 'Duplicate';
+  }
+  if (el.btnPolyMove) {
+    el.btnPolyMove.textContent = n > 0 ? `Move ${n}` : 'Move';
+  }
+  if (state.mode === 'poly_transform' && el.viewportStats) {
+    el.viewportStats.textContent = n > 0
+      ? `Transform Polys: ${n} polygon${n === 1 ? '' : 's'} (${nPts} vertices) — Duplicate to copy, Move for cut/paste`
+      : 'Transform Polys: Click polygons in 3D viewport to select';
+  }
+}
+
+// Transformed coordinates for every affected vertex (shared vertices
+// computed once so neighbors stay welded).
+function computePolyTransformCoords() {
+  const pointSet = polyTransformPointSet();
+  if (pointSet.length === 0) return null;
+  const pivot = computePolyTransformPivot(pointSet);
+  const params = readPolyTransformParams();
+  const coords = {};
+  for (const idx of pointSet) {
+    const pt = state.pieData.points[idx];
+    if (!pt) continue;
+    coords[idx] = applyTransformToPoint(pt, pivot, params);
+  }
+  return coords;
+}
+
+function refreshModelAfterPolyTransform(text, toastMsg) {
+  state.rawText = text;
+  if (el.textEditor) el.textEditor.value = text;
+  try {
+    const newParsed = PieParser.parse(text);
+    state.pieData = newParsed;
+    buildModelGeometry(newParsed);
+    renderTextView(newParsed, text);
+    renderTileset();
+    showToast(toastMsg);
+  } catch (err) {
+    console.error('Error updating PIE model after polygon transform:', err);
+    showToast('Transformed but error rebuilding model: ' + err.message);
+  }
+}
+
+// Duplicate (Copy + Paste): clone affected vertices at the transformed
+// position, append new polygons referencing the clones with the same UVs.
+function duplicateSelectedPolygons() {
+  if (!state.pieData || !state.rawText) {
+    showToast('No PIE model loaded.');
+    return;
+  }
+  const sel = state.polyTransform.selected.filter(pi => state.pieData.polygons[pi]);
+  if (sel.length === 0) {
+    showToast('Select at least one polygon first.');
+    return;
+  }
+  const coords = computePolyTransformCoords();
+  if (!coords) {
+    showToast('Select at least one polygon first.');
+    return;
+  }
+  let text = state.rawText;
+  const indexMap = {};
+  for (const key of Object.keys(coords)) {
+    const idx = parseInt(key, 10);
+    const nc = coords[key];
+    const result = PieParser.addPoint(text, nc.x, nc.y, nc.z);
+    text = result.text;
+    indexMap[idx] = result.pointIndex;
+  }
+  let created = 0;
+  for (const pi of sel) {
+    const poly = state.pieData.polygons[pi];
+    if (!poly) continue;
+    const n0 = indexMap[poly.points[0]], n1 = indexMap[poly.points[1]], n2 = indexMap[poly.points[2]];
+    if (n0 === undefined || n1 === undefined || n2 === undefined) continue;
+    const flagsHex = (typeof poly.flags === 'number' ? poly.flags : parseInt(poly.flags, 16) || 0).toString(16);
+    text = PieParser.addPolygon(text, n0, n1, n2,
+      poly.rawUVs.map(uv => ({ u: uv.u, v: uv.v })), flagsHex);
+    created++;
+  }
+  const keptSel = [...sel];
+  refreshModelAfterPolyTransform(text, `Duplicated ${created} polygon${created === 1 ? '' : 's'} with transformed vertices + UVs!`);
+  state.polyTransform.selected = keptSel.filter(pi => pi >= 0 && pi < state.pieData.polygons.length);
+  updatePolyTransformOverlay();
+  updatePolyTransformStats();
+  updatePolyTransformPreview();
+}
+
+// Move (Cut + Paste): rewrite affected vertices in place, UVs stay glued.
+function moveSelectedPolygons() {
+  if (!state.pieData || !state.rawText) {
+    showToast('No PIE model loaded.');
+    return;
+  }
+  const sel = state.polyTransform.selected.filter(pi => state.pieData.polygons[pi]);
+  if (sel.length === 0) {
+    showToast('Select at least one polygon first.');
+    return;
+  }
+  const coords = computePolyTransformCoords();
+  if (!coords) {
+    showToast('Select at least one polygon first.');
+    return;
+  }
+  const result = PieParser.updatePointsXYZ(state.rawText, state.pieData, coords);
+  refreshModelAfterPolyTransform(result.text,
+    `Moved ${sel.length} polygon${sel.length === 1 ? '' : 's'} (${result.updatedCount} vertices, UVs glued)!`);
+  state.polyTransform.selected = sel.filter(pi => pi >= 0 && pi < state.pieData.polygons.length);
+  updatePolyTransformOverlay();
+  updatePolyTransformStats();
+  updatePolyTransformPreview();
 }
 
 /**
@@ -3305,6 +3704,7 @@ function deletePinnedVertex() {
   state.hoveredVertexIndex = null;
   state.pinnedFaceIndex = null;
   state.hoveredFaceIndex = null;
+  state.vertSel = [];
 
   try {
     const newParsed = PieParser.parse(updatedText);
@@ -3313,6 +3713,7 @@ function deletePinnedVertex() {
     renderTextView(newParsed, updatedText);
     renderTileset();
     onHoverVertex(null, 'force');
+    updateVertStats();
     const polyMsg = delPolys > 0 ? ` and ${delPolys} referencing polygon${delPolys > 1 ? 's' : ''}` : '';
     showToast(`Deleted Vertex #${vertIndex} (Line ${lineNum})${polyMsg}`);
   } catch (err) {
@@ -3813,14 +4214,46 @@ function renderSavedUvList() {
  * Mode Switcher
  * -------------------------------------------------------------
  */
+/**
+ * Mode-locked highlighting: inspector hover/pin highlights and every
+ * mode-owned selection visual belong to exactly one mode. Switching modes
+ * clears them all, so nothing highlighted leaks into another mode.
+ */
+function clearAllModeHighlights() {
+  state.hoveredFaceIndex = null;
+  state.pinnedFaceIndex = null;
+  onHoverFace(null, 'force');
+  state.hoveredVertexIndex = null;
+  state.pinnedVertexIndex = null;
+  state.vertSel = [];
+  onHoverVertex(null, 'force');
+  updateVertSelColors();
+  updateVertStats();
+  state.transform.selected = [];
+  state.transform.hoveredPtIndex = null;
+  updateTransformSelectionColors();
+  updateTransformPreview();
+  updateTransformStats();
+  state.polyTransform.selected = [];
+  updatePolyTransformOverlay();
+  updatePolyTransformPreview();
+  updatePolyTransformStats();
+  resetCreatePolyState();
+  if (hoveredVertexMesh) hoveredVertexMesh.visible = false;
+}
+
 function setInspectionMode(mode) {
-  const wasTransform = state.mode === 'transform';
+  const prevMode = state.mode;
+  const wasTransform = prevMode === 'transform';
+  const wasPolyTransform = prevMode === 'poly_transform';
   state.mode = mode;
+  if (mode !== prevMode) clearAllModeHighlights();
   if (el.btnModeFaces) el.btnModeFaces.classList.toggle('active', mode === 'faces');
   if (el.btnModeVertices) el.btnModeVertices.classList.toggle('active', mode === 'vertices');
   if (el.btnModeCreatePoly) el.btnModeCreatePoly.classList.toggle('active', mode === 'create_poly');
   if (el.btnModeCreatePoint) el.btnModeCreatePoint.classList.toggle('active', mode === 'create_point');
   if (el.btnModeTransform) el.btnModeTransform.classList.toggle('active', mode === 'transform');
+  if (el.btnModePolyTransform) el.btnModePolyTransform.classList.toggle('active', mode === 'poly_transform');
   if (el.btnModeEditUV) el.btnModeEditUV.classList.toggle('active', mode === 'edit_uv');
 
   // Leaving Transform mode: hide its panel/preview and restore point colors
@@ -3830,6 +4263,17 @@ function setInspectionMode(mode) {
     if (hoveredVertexMesh) hoveredVertexMesh.visible = false;
     resetPointCloudColors();
   }
+  // Leaving Transform Polys mode: hide its panel and selection overlay
+  if (wasPolyTransform && mode !== 'poly_transform') {
+    if (el.polyTransformBar) el.polyTransformBar.style.display = 'none';
+    if (polySelGroup) polySelGroup.visible = false;
+    if (polyPreviewGroup) {
+      polyPreviewGroup.visible = false;
+      polyPreviewMeshes.forEach(m => { m.visible = false; });
+    }
+  }
+  if (mode !== 'transform' && el.transformBar) el.transformBar.style.display = 'none';
+  if (mode !== 'poly_transform' && el.polyTransformBar) el.polyTransformBar.style.display = 'none';
 
   if (verticesPointCloud) {
     verticesPointCloud.visible = (mode === 'vertices' || mode === 'create_poly' || mode === 'create_point' || mode === 'transform');
@@ -3872,6 +4316,17 @@ function setInspectionMode(mode) {
     updateTransformPreview();
     updateTransformStats();
     showToast('Transform Points Mode: Click vertices to select, then scale / rotate / move');
+  } else if (mode === 'poly_transform') {
+    if (el.createPointBar) el.createPointBar.style.display = 'none';
+    if (createPointPreviewGroup) createPointPreviewGroup.visible = false;
+    if (renderer && renderer.domElement) renderer.domElement.style.cursor = 'default';
+    el.createPolyBar.style.display = 'none';
+    el.uvEditToolbar.style.display = 'none';
+    if (el.polyTransformBar) el.polyTransformBar.style.display = 'flex';
+    updatePolyTransformOverlay();
+    updatePolyTransformStats();
+    updatePolyTransformPreview();
+    showToast('Transform Polys Mode: Click polygons to select, then Duplicate or Move');
   } else if (mode === 'edit_uv') {
     if (el.createPointBar) el.createPointBar.style.display = 'none';
     if (createPointPreviewGroup) createPointPreviewGroup.visible = false;
@@ -3888,16 +4343,26 @@ function setInspectionMode(mode) {
     el.createPolyBar.style.display = 'none';
     el.uvEditToolbar.style.display = 'none';
     if (mode === 'vertices') {
-      showToast('Switched to Vertices Mode (Inspect Points & Coordinates)');
-      el.viewportStats.textContent = 'Vertices Mode: Hover or click any vertex point in 3D';
+      updateVertSelColors();
+      updateVertStats();
+      showToast('Points Mode: Click points to multi-select');
+      el.viewportStats.textContent = 'Points Mode: Hover or click any vertex point in 3D';
     } else {
-      showToast('Switched to Faces Mode (Inspect Polygons & UVs)');
-      el.viewportStats.textContent = 'Faces Mode: Hover or click any polygon face in 3D';
+      showToast('Switched to Polygon Mode (Inspect Polygons & UVs)');
+      el.viewportStats.textContent = 'Polygon Mode: Hover or click any polygon face in 3D';
     }
   }
 
   updateCreatePolyPreview();
   renderTileset();
+  updateViewportSplit();
+}
+
+// Grid controls live in the left split permanently, so it stays visible;
+// updateViewportSplit is now a no-op safeguard.
+function updateViewportSplit() {
+  if (!el.viewportSplitLeft) return;
+  el.viewportSplitLeft.style.display = 'flex';
 }
 
 /**
@@ -3911,12 +4376,14 @@ function initEventListeners() {
   if (el.btnModeCreatePoly) el.btnModeCreatePoly.addEventListener('click', () => setInspectionMode('create_poly'));
   if (el.btnModeCreatePoint) el.btnModeCreatePoint.addEventListener('click', () => setInspectionMode('create_point'));
   if (el.btnModeTransform) el.btnModeTransform.addEventListener('click', () => setInspectionMode('transform'));
+  if (el.btnModePolyTransform) el.btnModePolyTransform.addEventListener('click', () => setInspectionMode('poly_transform'));
   if (el.btnModeEditUV) el.btnModeEditUV.addEventListener('click', () => setInspectionMode('edit_uv'));
 
   if (el.btnResetCreatePoly) el.btnResetCreatePoly.addEventListener('click', () => resetCreatePolyState());
   if (el.btnExitCreatePoly) el.btnExitCreatePoly.addEventListener('click', () => setInspectionMode('faces'));
   if (el.btnExitCreatePoint) el.btnExitCreatePoint.addEventListener('click', () => setInspectionMode('vertices'));
-  if (el.btnApplyTransform) el.btnApplyTransform.addEventListener('click', () => applyTransformCreatePoints());
+  if (el.btnTransformDuplicate) el.btnTransformDuplicate.addEventListener('click', () => duplicateTransformedPoints());
+  if (el.btnTransformMove) el.btnTransformMove.addEventListener('click', () => moveTransformedPoints());
   if (el.btnSelectAllTransform) el.btnSelectAllTransform.addEventListener('click', () => {
     if (!state.pieData) return;
     state.transform.selected = state.pieData.points.map((_, i) => i);
@@ -3926,12 +4393,27 @@ function initEventListeners() {
   });
   if (el.btnClearTransform) el.btnClearTransform.addEventListener('click', () => clearTransformSelection());
   if (el.btnExitTransform) el.btnExitTransform.addEventListener('click', () => setInspectionMode('vertices'));
+  if (el.btnPolyDuplicate) el.btnPolyDuplicate.addEventListener('click', () => duplicateSelectedPolygons());
+  if (el.btnPolyMove) el.btnPolyMove.addEventListener('click', () => moveSelectedPolygons());
+  if (el.btnPolySelectAll) el.btnPolySelectAll.addEventListener('click', () => {
+    if (!state.pieData) return;
+    state.polyTransform.selected = state.pieData.polygons.map((_, i) => i);
+    updatePolyTransformOverlay();
+    updatePolyTransformStats();
+    updatePolyTransformPreview();
+  });
+  if (el.btnPolyClear) el.btnPolyClear.addEventListener('click', () => clearPolyTransformSelection());
+  if (el.btnPolyExit) el.btnPolyExit.addEventListener('click', () => setInspectionMode('faces'));
   ['ts-s', 'ts-rx', 'ts-ry', 'ts-rz', 'ts-tx', 'ts-ty', 'ts-tz'].forEach((id) => {
     const input = document.getElementById(id);
     if (input) input.addEventListener('input', () => updateTransformPreview());
   });
   if (el.tsPivot) el.tsPivot.addEventListener('change', () => updateTransformPreview());
-  if (el.btnFixWinding) el.btnFixWinding.addEventListener('click', () => fixAllPolygonWindingsAction());
+  ['pt-s', 'pt-rx', 'pt-ry', 'pt-rz', 'pt-tx', 'pt-ty', 'pt-tz'].forEach((id) => {
+    const input = document.getElementById(id);
+    if (input) input.addEventListener('input', () => updatePolyTransformPreview());
+  });
+  if (el.ptPivot) el.ptPivot.addEventListener('change', () => updatePolyTransformPreview());
 
   // 3D Viewport Ground Grid Controls
   if (el.chkShowGrid) {
@@ -4113,25 +4595,6 @@ function initEventListeners() {
     });
   }
 
-  if (el.btnUvRotCw) {
-    el.btnUvRotCw.addEventListener('click', () => {
-      applyUvTransformation((poly, imgW, imgH, isPie2) => {
-        const uvs = poly.normUVs;
-        const cu = (uvs[0].u + uvs[1].u + uvs[2].u) / 3;
-        const cv = (uvs[0].v + uvs[1].v + uvs[2].v) / 3;
-        uvs.forEach((p, i) => {
-          const du = p.u - cu;
-          const dv = p.v - cv;
-          // Rotate 90 CW: newX = -y, newY = x
-          p.u = Math.max(0, Math.min(1, cu - dv));
-          p.v = Math.max(0, Math.min(1, cv + du));
-          poly.rawUVs[i].u = isPie2 ? Math.round(p.u * 256.0) : parseFloat(p.u.toFixed(6));
-          poly.rawUVs[i].v = isPie2 ? Math.round(p.v * 256.0) : parseFloat(p.v.toFixed(6));
-        });
-      });
-    });
-  }
-
   if (el.btnUvCycle) {
     el.btnUvCycle.addEventListener('click', () => {
       applyUvTransformation((poly) => {
@@ -4222,11 +4685,11 @@ function initEventListeners() {
       }
 
       if (state.mode === 'vertices') {
-        const hitIdx = (state.hoveredVertexIndex !== null)
-          ? state.hoveredVertexIndex
-          : getClosestVertexToMouse(event, 32);
+        // Always pick fresh under cursor: cached hover freezes once pinned,
+        // which broke selecting a second point.
+        const hitIdx = getClosestVertexToMouse(event, 32);
         if (hitIdx !== null) {
-          togglePinVertex(hitIdx);
+          toggleVertSel(hitIdx);
           return;
         }
         return;
@@ -4238,6 +4701,20 @@ function initEventListeners() {
           : getClosestVertexToMouse(event, 32);
         if (hitIdx !== null) {
           toggleTransformSelection(hitIdx);
+        }
+        return;
+      }
+
+      if (state.mode === 'poly_transform') {
+        if (mainMesh) {
+          const intersects = raycaster.intersectObject(mainMesh);
+          if (intersects.length > 0) {
+            const faceIdx = intersects[0].faceIndex;
+            if (typeof faceIdx === 'number' && state.pieData && faceIdx < state.pieData.polygons.length) {
+              togglePolyTransformSelection(faceIdx);
+              return;
+            }
+          }
         }
         return;
       }
@@ -4269,7 +4746,10 @@ function initEventListeners() {
     if (state.isEditMode && e.target === el.textEditor) {
       return;
     }
-    if (e.target && e.target.tagName === 'INPUT' && (e.target.type === 'text' || e.target.type === 'search')) {
+    if (e.target && e.target.tagName === 'INPUT' && (e.target.type === 'text' || e.target.type === 'search' || e.target.type === 'number')) {
+      return;
+    }
+    if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) {
       return;
     }
 
@@ -4313,6 +4793,16 @@ function initEventListeners() {
       if (state.mode === 'transform' && state.transform.selected.length > 0) {
         clearTransformSelection();
         showToast('Transform selection cleared');
+        return;
+      }
+      if (state.mode === 'poly_transform' && state.polyTransform.selected.length > 0) {
+        clearPolyTransformSelection();
+        showToast('Polygon selection cleared');
+        return;
+      }
+      if (state.mode === 'vertices' && state.vertSel.length > 0) {
+        clearVertSel();
+        showToast('Vertices selection cleared');
         return;
       }
       if (state.mode === 'create_poly' && state.createPoly.selectedPoints.length > 0) {
@@ -5648,49 +6138,10 @@ async function loadModelFromPath(piePath) {
   }
 }
 
-function updateModelInGameBadge(filename, piePath) {
-  const cleanFilename = (filename || '').toLowerCase();
-  const found = (state.allModels || []).find(m =>
-    (m.filename && m.filename.toLowerCase() === cleanFilename) ||
-    (m.piePath && m.piePath.toLowerCase().endsWith(cleanFilename)) ||
-    (m.path && m.path.toLowerCase().endsWith(cleanFilename))
-  );
-
-  const relatedName = (found && (found.relatedItem || found.inGameName)) || (cleanFilename === 'stwpfcan.pie' ? 'Cannon Fortress' : '');
-  const relatedType = (found && (found.relatedType || found.inGameType)) || (cleanFilename === 'stwpfcan.pie' ? 'Structure' : '');
-
-  const typeClass = relatedType ? `tag-${relatedType.toLowerCase().split(' ')[0]}` : '';
-
-  if (el.modelItemTag) {
-    if (relatedName) {
-      el.modelItemTag.textContent = `[${relatedType}] ${relatedName}`;
-      el.modelItemTag.className = `in-game-item-tag ${typeClass}`;
-      el.modelItemTag.style.display = 'inline-flex';
-    } else {
-      el.modelItemTag.textContent = `[Model] ${filename}`;
-      el.modelItemTag.className = 'in-game-item-tag';
-      el.modelItemTag.style.display = 'inline-flex';
-    }
-  }
-
-  if (el.paneItemTag) {
-    if (relatedName) {
-      el.paneItemTag.textContent = `[${relatedType}] ${relatedName}`;
-      el.paneItemTag.className = `in-game-item-tag ${typeClass}`;
-      el.paneItemTag.style.display = 'inline-flex';
-    } else {
-      el.paneItemTag.style.display = 'none';
-    }
-  }
-}
-
 function loadPieTextContent(text, filename) {
   state.rawText = text;
   state.pieFilename = filename;
   el.textFilename.textContent = filename;
-
-  // Update in-game item tags for weapon/structure/propulsion
-  updateModelInGameBadge(filename, state.piePath);
 
   const parsed = PieParser.parse(text);
   state.pieData = parsed;

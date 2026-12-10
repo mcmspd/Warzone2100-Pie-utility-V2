@@ -27,13 +27,13 @@
 
       <div class="header-controls">
         <div class="btn-group mode-toggle-group" role="group" aria-label="Inspection & Edit Mode">
-          <button id="btn-mode-faces" class="btn active" title="Faces Mode: Highlight polygon faces, PIE polygon lines, and UV regions">
+          <button id="btn-mode-faces" class="btn active" title="Polygon Mode: Highlight polygon faces, PIE polygon lines, and UV regions">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 22 22 22"></polygon></svg>
-            Faces Mode
+            Polygon Mode
           </button>
-          <button id="btn-mode-vertices" class="btn" title="Vertices Mode: Highlight vertices, PIE points lines, and UV coordinates">
+          <button id="btn-mode-vertices" class="btn" title="Points Mode: Highlight vertices, PIE points lines, and UV coordinates">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="8"></circle></svg>
-            Vertices Mode
+            Points Mode
           </button>
           <button id="btn-mode-create-poly" class="btn" title="Create Polygon Mode: Select 3 points in 3D viewport to create a new polygon face">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 22 22 22"></polygon><line x1="12" y1="9" x2="12" y2="15"></line><line x1="9" y1="12" x2="15" y2="12"></line></svg>
@@ -46,6 +46,10 @@
           <button id="btn-mode-transform" class="btn" title="Transform Points Mode: Select vertices, then scale, rotate or move them to generate new transformed points">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="2" x2="12" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line><polyline points="5 9 2 12 5 15"></polyline><polyline points="19 9 22 12 19 15"></polyline><polyline points="9 5 12 2 15 5"></polyline><polyline points="9 19 12 22 15 19"></polyline></svg>
             Transform Points
+          </button>
+          <button id="btn-mode-poly-transform" class="btn" title="Transform Polygons Mode: Select polygons, then scale, rotate or move them (and their UVs) — Duplicate or Move">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 22 22 22"></polygon><polygon points="12 8 7 18 17 18" fill="currentColor" stroke="none" opacity="0.45"></polygon></svg>
+            Transform Polys
           </button>
           <button id="btn-mode-edit-uv" class="btn" title="Edit UV Mode: Click and drag UV handles directly on the texture">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
@@ -66,10 +70,6 @@
           <button id="btn-open-tex" class="btn" title="Open custom texture image (PNG)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
             Load Texture
-          </button>
-          <button id="btn-fix-winding" class="btn" title="Fix polygon winding (swaps 2nd/3rd vertices & UVs for inward normals) to ensure outward-facing normals for game back-face culling">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-            Fix Winding
           </button>
         </div>
       </div>
@@ -100,21 +100,12 @@
             <option value="">Loading repository models...</option>
           </select>
         </div>
-
-        <span id="model-item-tag" class="in-game-item-tag tag-structure" title="Corresponding structure/weapon/propulsion from Warzone 2100 stats">
-          [Structure] Cannon Fortress
-        </span>
       </div>
 
       <div class="bar-divider"></div>
 
       <!-- Right: PIE Tileset & Texture Browser -->
       <div class="bar-section tileset-section">
-        <div class="bar-label">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-          <span>Tileset / Texture:</span>
-        </div>
-
         <!-- Quick Switcher for multi-tileset PIEs (e.g. TEXTURE 0 Arizona, TEXTURE 1 Urban, TEXTURE 2 Rockies) -->
         <div id="tileset-variant-buttons" class="btn-group tileset-variants-group" style="display:none;" title="Tileset variants specified in this PIE file"></div>
 
@@ -140,7 +131,6 @@
             <div class="pane-title">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>
               <span id="text-filename">stwpfcan.pie</span>
-              <span id="pane-item-tag" class="in-game-item-tag tag-structure" title="Corresponding in-game item from Warzone 2100 stats">[Structure] Cannon Fortress</span>
             </div>
             <div class="pane-actions">
               <button id="btn-toggle-edit" class="btn btn-sm" title="Toggle between syntax inspection and text editing">Edit</button>
@@ -196,103 +186,144 @@
           </div>
 
           <div id="threejs-canvas-container">
-            <!-- Floating vertical grid controls (right side) -->
-            <div class="viewport-grid-controls">
-              <label class="toggle-label" title="Toggle ground coordinate grid">
-                <input type="checkbox" id="chk-show-grid" checked> Grid:
-              </label>
-              <select id="sel-grid-size" class="grid-size-select" title="Ground grid box size in coordinate units">
-                <option value="1">1×1</option>
-                <option value="2">2×2</option>
-                <option value="4">4×4</option>
-                <option value="8">8×8</option>
-                <option value="16" selected>16×16</option>
-                <option value="32">32×32</option>
-              </select>
-              <input type="number" id="input-custom-grid" class="grid-custom-input" min="1" max="1024" value="16" style="display:none;" title="Enter custom grid box size in coordinate units">
+            <!-- Left split box: docked mode panels (Create / Transform / Vertices) -->
+            <div id="viewport-split-left" style="display:flex;">
+              <!-- Docked grid controls (permanent) -->
+              <div class="viewport-grid-controls docked-grid-controls">
+                <label class="toggle-label" title="Toggle ground coordinate grid">
+                  <input type="checkbox" id="chk-show-grid" checked> Grid:
+                </label>
+                <select id="sel-grid-size" class="grid-size-select" title="Ground grid box size in coordinate units">
+                  <option value="1">1×1</option>
+                  <option value="2">2×2</option>
+                  <option value="4">4×4</option>
+                  <option value="8">8×8</option>
+                  <option value="16" selected>16×16</option>
+                  <option value="32">32×32</option>
+                </select>
+                <input type="number" id="input-custom-grid" class="grid-custom-input" min="1" max="1024" value="16" style="display:none;" title="Enter custom grid box size in coordinate units">
 
-              <div class="grid-divider"></div>
+                <div class="grid-divider"></div>
 
-              <div class="grid-y-control" title="Shift grid elevation along the Y axis (scroll wheel, step, or type)">
-                <span class="grid-y-label">Y:</span>
-                <button id="btn-grid-y-up" class="btn-grid-step" title="Shift grid up (+8u, Shift for +1u, Alt for +16u)">▲</button>
-                <input type="number" id="input-grid-y" class="grid-y-input" value="0" step="1" title="Grid Y elevation (type or scroll)">
-                <button id="btn-grid-y-down" class="btn-grid-step" title="Shift grid down (-8u, Shift for -1u, Alt for -16u)">▼</button>
-                <button id="btn-grid-y-reset" class="btn-grid-step btn-grid-reset" title="Reset grid elevation to ground (Y = 0)">Reset to zero</button>
-                <button id="btn-grid-y-snap" class="btn-grid-step btn-grid-snap" title="Snap grid Y to elevation of selected vertex, face or connector">Snap to selected</button>
-              </div>
-            </div>
-            <!-- Floating Create Polygon Helper Banner -->
-            <div id="create-poly-bar" class="create-poly-bar" style="display:none;">
-              <div class="create-poly-header">
-                <span class="create-poly-badge">Create Polygon Mode</span>
-                <span id="create-poly-step" class="create-poly-step">Click 3 points on the 3D model to create a face (0/3)</span>
-              </div>
-              <div class="create-poly-chips">
-                <div class="pt-chip chip-blue" id="chip-pt1"><span class="hud-dot dot-blue"></span> Pt 1: <strong id="chip-pt1-val">None</strong></div>
-                <div class="pt-chip chip-green" id="chip-pt2"><span class="hud-dot dot-green"></span> Pt 2: <strong id="chip-pt2-val">None</strong></div>
-                <div class="pt-chip chip-red" id="chip-pt3"><span class="hud-dot dot-red"></span> Pt 3: <strong id="chip-pt3-val">None</strong></div>
-              </div>
-              <div class="create-poly-actions">
-                <button id="btn-reset-create-poly" class="btn btn-sm" title="Clear selected points (Esc)">Reset</button>
-                <button id="btn-exit-create-poly" class="btn btn-sm btn-primary" title="Exit Create Polygon mode">Done</button>
-              </div>
-            </div>
-
-            <!-- Floating Create Points Helper Banner -->
-            <div id="create-point-bar" class="create-poly-bar" style="display:none;">
-              <div class="create-poly-header">
-                <span class="create-poly-badge" style="background: rgba(14, 165, 233, 0.25); color: var(--accent-cyan); border-color: rgba(56, 189, 248, 0.5);">Create Points Mode</span>
-                <span id="create-point-step" class="create-poly-step">Click on 3D grid plane to place vertices snapped to the grid</span>
-              </div>
-              <div class="create-poly-chips">
-                <div class="pt-chip chip-blue" id="chip-point-preview"><span class="hud-dot dot-blue"></span> Target: <strong id="chip-point-coords">X: 0, Y: 0, Z: 0</strong></div>
-                <div class="pt-chip" id="chip-point-grid"><span class="hud-dot" style="background:#ffcc00;"></span> Snap: <strong id="chip-point-snap">16u Grid (Y: 0)</strong></div>
-              </div>
-              <div class="create-poly-actions">
-                <button id="btn-exit-create-point" class="btn btn-sm btn-primary" title="Exit Create Points mode">Done</button>
-              </div>
-            </div>
-
-            <!-- Floating Transform Points Helper Panel -->
-            <div id="transform-bar" class="transform-bar" style="display:none;">
-              <div class="create-poly-header">
-                <span class="create-poly-badge" style="background: rgba(168, 85, 247, 0.25); color: #c084fc; border-color: rgba(168, 85, 247, 0.5);">Transform Points Mode</span>
-                <span id="transform-step" class="create-poly-step">Click vertices in 3D viewport to select (0 selected)</span>
-              </div>
-              <div class="transform-rows">
-                <div class="ts-row">
-                  <span class="ts-row-label" title="Uniform scale applied in the 2D plane formed by the selected vertices (uniform 3D scale when fewer than 3 non-collinear points)">Scale</span>
-                  <label><input type="number" id="ts-s" class="ts-input" value="1" step="any" title="Uniform in-plane scale factor"></label>
-                </div>
-                <div class="ts-row">
-                  <span class="ts-row-label" title="Rotation in degrees about the pivot (XYZ order)">Rotate °</span>
-                  <label>X<input type="number" id="ts-rx" class="ts-input" value="0" step="any"></label>
-                  <label>Y<input type="number" id="ts-ry" class="ts-input" value="0" step="any"></label>
-                  <label>Z<input type="number" id="ts-rz" class="ts-input" value="0" step="any"></label>
-                </div>
-                <div class="ts-row">
-                  <span class="ts-row-label" title="Displacement added after scale and rotation">Move</span>
-                  <label>X<input type="number" id="ts-tx" class="ts-input" value="0" step="any"></label>
-                  <label>Y<input type="number" id="ts-ty" class="ts-input" value="0" step="any"></label>
-                  <label>Z<input type="number" id="ts-tz" class="ts-input" value="0" step="any"></label>
-                </div>
-                <div class="ts-row">
-                  <span class="ts-row-label" title="Point that scale and rotation are centered on">Pivot</span>
-                  <select id="ts-pivot" class="ts-select" title="Scale and rotation pivot">
-                    <option value="centroid" selected>Selection center</option>
-                    <option value="origin">Origin (0, 0, 0)</option>
-                  </select>
+                <div class="grid-y-control" title="Shift grid elevation along the Y axis (scroll wheel, step, or type)">
+                  <span class="grid-y-label">Y:</span>
+                  <button id="btn-grid-y-up" class="btn-grid-step" title="Shift grid up (+8u, Shift for +1u, Alt for +16u)">▲</button>
+                  <input type="number" id="input-grid-y" class="grid-y-input" value="0" step="1" title="Grid Y elevation (type or scroll)">
+                  <button id="btn-grid-y-down" class="btn-grid-step" title="Shift grid down (-8u, Shift for -1u, Alt for -16u)">▼</button>
+                  <button id="btn-grid-y-reset" class="btn-grid-step btn-grid-reset" title="Reset grid elevation to ground (Y = 0)">Reset to zero</button>
+                  <button id="btn-grid-y-snap" class="btn-grid-step btn-grid-snap" title="Snap grid Y to elevation of selected vertex, face or connector">Snap to selected</button>
                 </div>
               </div>
-              <div class="create-poly-actions">
-                <button id="btn-apply-transform" class="btn btn-sm btn-primary" title="Generate new transformed points from the current selection">Create points</button>
-                <button id="btn-select-all-transform" class="btn btn-sm" title="Select all vertices">All</button>
-                <button id="btn-clear-transform" class="btn btn-sm" title="Clear selection (Esc)">Clear</button>
-                <button id="btn-exit-transform" class="btn btn-sm" title="Exit Transform Points mode">Done</button>
+              <!-- Docked Create Polygon Helper Banner -->
+              <div id="create-poly-bar" class="create-poly-bar" style="display:none;">
+                <div class="create-poly-header">
+                  <span class="create-poly-badge">Create Polygon Mode</span>
+                  <span id="create-poly-step" class="create-poly-step">Click 3 points on the 3D model to create a face (0/3)</span>
+                </div>
+                <div class="create-poly-chips">
+                  <div class="pt-chip chip-blue" id="chip-pt1"><span class="hud-dot dot-blue"></span> Pt 1: <strong id="chip-pt1-val">None</strong></div>
+                  <div class="pt-chip chip-green" id="chip-pt2"><span class="hud-dot dot-green"></span> Pt 2: <strong id="chip-pt2-val">None</strong></div>
+                  <div class="pt-chip chip-red" id="chip-pt3"><span class="hud-dot dot-red"></span> Pt 3: <strong id="chip-pt3-val">None</strong></div>
+                </div>
+                <div class="create-poly-actions">
+                  <button id="btn-reset-create-poly" class="btn btn-sm" title="Clear selected points (Esc)">Reset</button>
+                  <button id="btn-exit-create-poly" class="btn btn-sm btn-primary" title="Exit Create Polygon mode">Done</button>
+                </div>
+              </div>
+              <!-- Docked Create Points Helper Banner -->
+              <div id="create-point-bar" class="create-poly-bar" style="display:none;">
+                <div class="create-poly-header">
+                  <span class="create-poly-badge" style="background: rgba(14, 165, 233, 0.25); color: var(--accent-cyan); border-color: rgba(56, 189, 248, 0.5);">Create Points Mode</span>
+                  <span id="create-point-step" class="create-poly-step">Click on 3D grid plane to place vertices snapped to the grid</span>
+                </div>
+                <div class="create-poly-chips">
+                  <div class="pt-chip chip-blue" id="chip-point-preview"><span class="hud-dot dot-blue"></span> Target: <strong id="chip-point-coords">X: 0, Y: 0, Z: 0</strong></div>
+                  <div class="pt-chip" id="chip-point-grid"><span class="hud-dot" style="background:#ffcc00;"></span> Snap: <strong id="chip-point-snap">16u Grid (Y: 0)</strong></div>
+                </div>
+                <div class="create-poly-actions">
+                  <button id="btn-exit-create-point" class="btn btn-sm btn-primary" title="Exit Create Points mode">Done</button>
+                </div>
+              </div>
+              <!-- Docked Transform Points Helper Panel -->
+              <div id="transform-bar" class="transform-bar" style="display:none;">
+                <div class="create-poly-header">
+                  <span class="create-poly-badge" style="background: rgba(168, 85, 247, 0.25); color: #c084fc; border-color: rgba(168, 85, 247, 0.5);">Transform Points Mode</span>
+                  <span id="transform-step" class="create-poly-step">Click vertices in 3D viewport to select (0 selected)</span>
+                </div>
+                <div class="transform-rows">
+                  <div class="ts-row">
+                    <span class="ts-row-label" title="Uniform 3D scale about the pivot: X, Y and Z scale together">Scale</span>
+                    <label><input type="number" id="ts-s" class="ts-input" value="1" step="any" title="Uniform 3D scale factor"></label>
+                  </div>
+                  <div class="ts-row">
+                    <span class="ts-row-label" title="Rotation in degrees about the pivot (XYZ order)">Rotate °</span>
+                    <label>X<input type="number" id="ts-rx" class="ts-input" value="0" step="any"></label>
+                    <label>Y<input type="number" id="ts-ry" class="ts-input" value="0" step="any"></label>
+                    <label>Z<input type="number" id="ts-rz" class="ts-input" value="0" step="any"></label>
+                  </div>
+                  <div class="ts-row">
+                    <span class="ts-row-label" title="Displacement added after scale and rotation">Move</span>
+                    <label>X<input type="number" id="ts-tx" class="ts-input" value="0" step="any"></label>
+                    <label>Y<input type="number" id="ts-ty" class="ts-input" value="0" step="any"></label>
+                    <label>Z<input type="number" id="ts-tz" class="ts-input" value="0" step="any"></label>
+                  </div>
+                  <div class="ts-row">
+                    <span class="ts-row-label" title="Point that scale and rotation are centered on">Pivot</span>
+                    <select id="ts-pivot" class="ts-select" title="Scale and rotation pivot">
+                      <option value="centroid" selected>Selection center</option>
+                      <option value="origin">Origin (0, 0, 0)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="create-poly-actions">
+                  <button id="btn-transform-duplicate" class="btn btn-sm btn-primary" title="Copy selected vertices: create new transformed points, originals stay">Duplicate</button>
+                  <button id="btn-transform-move" class="btn btn-sm btn-primary" title="Cut and paste selected vertices: move them to the transformed position in place">Move</button>
+                  <button id="btn-select-all-transform" class="btn btn-sm" title="Select all vertices">All</button>
+                  <button id="btn-clear-transform" class="btn btn-sm" title="Clear selection (Esc)">Clear</button>
+                  <button id="btn-exit-transform" class="btn btn-sm" title="Exit Transform Points mode">Done</button>
+                </div>
+              </div>
+              <!-- Docked Transform Polygons Bar (polygon multi-select + Duplicate/Move) -->
+              <div id="poly-transform-bar" class="transform-bar" style="display:none;">
+                <div class="create-poly-header">
+                  <span class="create-poly-badge" style="background: rgba(249, 115, 22, 0.25); color: #fdba74; border-color: rgba(249, 115, 22, 0.5);">Transform Polys Mode</span>
+                  <span id="poly-transform-step" class="create-poly-step">Click polygons in 3D viewport to select (0 selected)</span>
+                </div>
+                <div class="transform-rows">
+                  <div class="ts-row">
+                    <span class="ts-row-label" title="Uniform scale about the pivot">Scale</span>
+                    <label><input type="number" id="pt-s" class="ts-input" value="1" step="any" title="Uniform scale factor"></label>
+                  </div>
+                  <div class="ts-row">
+                    <span class="ts-row-label" title="Rotation in degrees about the pivot (XYZ order)">Rotate °</span>
+                    <label>X<input type="number" id="pt-rx" class="ts-input" value="0" step="any"></label>
+                    <label>Y<input type="number" id="pt-ry" class="ts-input" value="0" step="any"></label>
+                    <label>Z<input type="number" id="pt-rz" class="ts-input" value="0" step="any"></label>
+                  </div>
+                  <div class="ts-row">
+                    <span class="ts-row-label" title="Displacement added after scale and rotation">Move</span>
+                    <label>X<input type="number" id="pt-tx" class="ts-input" value="0" step="any"></label>
+                    <label>Y<input type="number" id="pt-ty" class="ts-input" value="0" step="any"></label>
+                    <label>Z<input type="number" id="pt-tz" class="ts-input" value="0" step="any"></label>
+                  </div>
+                  <div class="ts-row">
+                    <span class="ts-row-label" title="Point that scale and rotation are centered on">Pivot</span>
+                    <select id="pt-pivot" class="ts-select" title="Scale and rotation pivot">
+                      <option value="centroid" selected>Selection center</option>
+                      <option value="origin">Origin (0, 0, 0)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="create-poly-actions">
+                  <button id="btn-poly-duplicate" class="btn btn-sm btn-primary" title="Copy selected polygons: clone their vertices at the transformed position and add new polygons with the same UVs">Duplicate</button>
+                  <button id="btn-poly-move" class="btn btn-sm btn-primary" title="Cut and paste selected polygons: move their vertices to the transformed position in place (UVs stay glued)">Move</button>
+                  <button id="btn-poly-select-all" class="btn btn-sm" title="Select all polygons">All</button>
+                  <button id="btn-poly-clear" class="btn btn-sm" title="Clear selection (Esc)">Clear</button>
+                  <button id="btn-poly-exit" class="btn btn-sm" title="Exit Transform Polygons mode">Done</button>
+                </div>
               </div>
             </div>
-
+            <div id="viewport-split-right">
             <!-- Floating Secondary Visual Reference Model HUD (View-Only) -->
             <div id="ref-model-hud" class="ref-model-hud" style="display:none;">
               <div class="ref-hud-header">
@@ -350,6 +381,7 @@
             </div>
 
             <!-- Three.js Canvas appended here -->
+            </div>
           </div>
         </div>
 
@@ -393,7 +425,6 @@
               <button id="btn-uv-save-preset" class="btn btn-sm btn-primary" title="Save this face's UV values to the Saved UV library">&#x1F4BE; Save UV</button>
               <button id="btn-uv-flip-h" class="btn btn-sm" title="Flip UV horizontally for active polygon">&#x21C4; Flip H</button>
               <button id="btn-uv-flip-v" class="btn btn-sm" title="Flip UV vertically for active polygon">&#x21C5; Flip V</button>
-              <button id="btn-uv-rot-cw" class="btn btn-sm" title="Rotate UV 90 degrees clockwise">&#x21BB; Rotate 90&deg;</button>
               <button id="btn-uv-cycle" class="btn btn-sm" title="Cycle UVs: Blue gets Red, Green gets Blue, Red gets Green">&#x27F3; Cycle UVs</button>
               <button id="btn-uv-reset" class="btn btn-sm" title="Reset UV triangle to center box">Reset UV</button>
             </div>

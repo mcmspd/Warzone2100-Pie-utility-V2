@@ -770,7 +770,8 @@ class PieParser {
       { u: 100, v: 150 }
     ];
 
-    // Check winding against model centroid if points provided
+    // Preserve caller vertex order exactly: no CCW/CW winding correction.
+    // 1-2-3 stays 1-2-3. Only warn on degenerate input.
     if (points && points[p0] && points[p1] && points[p2]) {
       const pa = points[p0];
       const pb = points[p1];
@@ -779,39 +780,6 @@ class PieParser {
       const normInfo = PieParser.computeTriangleNormal(pa, pb, pc);
       if (normInfo.isZeroArea) {
         console.warn('Warning: Added triangle has zero area:', p0, p1, p2);
-      } else {
-        let cx = 0, cy = 0, cz = 0;
-        for (let i = 0; i < points.length; i++) {
-          cx += points[i].x;
-          cy += points[i].y;
-          cz += points[i].z;
-        }
-        cx /= points.length;
-        cy /= points.length;
-        cz /= points.length;
-
-        const triCenterX = (pa.x + pb.x + pc.x) / 3;
-        const triCenterY = (pa.y + pb.y + pc.y) / 3;
-        const triCenterZ = (pa.z + pb.z + pc.z) / 3;
-
-        let rx = triCenterX - cx;
-        let ry = triCenterY - cy;
-        let rz = triCenterZ - cz;
-        const rLen = Math.sqrt(rx * rx + ry * ry + rz * rz);
-        if (rLen > 1e-6) {
-          rx /= rLen; ry /= rLen; rz /= rLen;
-        } else {
-          ry = 1;
-        }
-
-        const dot = normInfo.nx * rx + normInfo.ny * ry + normInfo.nz * rz;
-        if (dot < 0) {
-          // Inward normal! Swap p1 and p2, and swap uvs[1] and uvs[2]
-          const tmpP = p1; p1 = p2; p2 = tmpP;
-          if (uvs && uvs.length >= 3) {
-            const tmpUv = uvs[1]; uvs[1] = uvs[2]; uvs[2] = tmpUv;
-          }
-        }
       }
     }
 
@@ -1033,6 +1001,95 @@ class PieParser {
       text: finalLines.join('\n'),
       deletedPolysCount: deletedPolysCount
     };
+  }
+
+  /**
+   * Bulk-update Y for a set of point indices, preserving formatting/comments.
+   * mode 'set' assigns absolute Y; mode 'delta' adds value to current Y.
+   * Returns { text, updatedCount }.
+   */
+  static updatePointsY(rawText, pieData, indices, mode, value) {
+    if (!pieData || !pieData.points || !Array.isArray(indices) || indices.length === 0) {
+      return { text: rawText, updatedCount: 0 };
+    }
+    if (!Number.isFinite(value)) return { text: rawText, updatedCount: 0 };
+    const lines = rawText.split(/\r?\n/);
+    const roundOrFloat = (val) => {
+      const rounded = Math.round(val);
+      return Math.abs(val - rounded) < 0.0001 ? String(rounded) : parseFloat(val.toFixed(4)).toString();
+    };
+    let updatedCount = 0;
+    const seen = new Set();
+    for (const idx of indices) {
+      if (seen.has(idx)) continue;
+      seen.add(idx);
+      const pt = pieData.points[idx];
+      if (!pt || typeof pt.lineNum !== 'number') continue;
+      const lineIdx = pt.lineNum - 1;
+      if (lineIdx < 0 || lineIdx >= lines.length) continue;
+      const origLine = lines[lineIdx];
+      let comment = '';
+      let code = origLine;
+      const commentIdx = origLine.indexOf('#');
+      if (commentIdx !== -1) {
+        comment = origLine.substring(commentIdx);
+        code = origLine.substring(0, commentIdx);
+      }
+      const leadingMatch = origLine.match(/^(\s*)/);
+      const leading = leadingMatch ? leadingMatch[1] : '\t';
+      const tokens = code.trim().split(/\s+/);
+      if (tokens.length < 3) continue;
+      const newY = mode === 'set' ? value : pt.y + value;
+      tokens[1] = roundOrFloat(newY);
+      lines[lineIdx] = leading + tokens.join(' ') + (comment ? ' ' + comment : '');
+      updatedCount++;
+    }
+    return { text: lines.join('\n'), updatedCount };
+  }
+
+  /**
+   * Bulk-update XYZ coordinates for a set of point indices, preserving
+   * formatting/comments. coordMap is { pointIndex: {x, y, z} }.
+   * Returns { text, updatedCount }.
+   */
+  static updatePointsXYZ(rawText, pieData, coordMap) {
+    if (!pieData || !pieData.points || !coordMap || typeof coordMap !== 'object') {
+      return { text: rawText, updatedCount: 0 };
+    }
+    const lines = rawText.split(/\r?\n/);
+    const roundOrFloat = (val) => {
+      const rounded = Math.round(val);
+      return Math.abs(val - rounded) < 0.0001 ? String(rounded) : parseFloat(val.toFixed(4)).toString();
+    };
+    let updatedCount = 0;
+    for (const key of Object.keys(coordMap)) {
+      const idx = parseInt(key, 10);
+      if (!Number.isInteger(idx)) continue;
+      const pt = pieData.points[idx];
+      const nc = coordMap[key];
+      if (!pt || typeof pt.lineNum !== 'number' || !nc) continue;
+      if (!Number.isFinite(nc.x) || !Number.isFinite(nc.y) || !Number.isFinite(nc.z)) continue;
+      const lineIdx = pt.lineNum - 1;
+      if (lineIdx < 0 || lineIdx >= lines.length) continue;
+      const origLine = lines[lineIdx];
+      let comment = '';
+      let code = origLine;
+      const commentIdx = origLine.indexOf('#');
+      if (commentIdx !== -1) {
+        comment = origLine.substring(commentIdx);
+        code = origLine.substring(0, commentIdx);
+      }
+      const leadingMatch = origLine.match(/^(\s*)/);
+      const leading = leadingMatch ? leadingMatch[1] : '\t';
+      const tokens = code.trim().split(/\s+/);
+      if (tokens.length < 3) continue;
+      tokens[0] = roundOrFloat(nc.x);
+      tokens[1] = roundOrFloat(nc.y);
+      tokens[2] = roundOrFloat(nc.z);
+      lines[lineIdx] = leading + tokens.join(' ') + (comment ? ' ' + comment : '');
+      updatedCount++;
+    }
+    return { text: lines.join('\n'), updatedCount };
   }
 
   /**

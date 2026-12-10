@@ -267,7 +267,6 @@ select.model-select:hover, select.model-select:focus {
 #model-search-input:focus {
   border-color: var(--accent-cyan);
   box-shadow: 0 0 0 1px var(--accent-cyan-glow), 0 2px 8px rgba(0,0,0,0.3);
-  width: 320px;
 }
 
 .btn-clear-search {
@@ -1209,6 +1208,136 @@ select.tileset-select:hover, select.tileset-select:focus {
   display: block;
 }
 
+/* Split 3D viewport: docked mode-panel column + canvas column */
+#threejs-canvas-container {
+  display: flex;
+  flex-direction: row;
+}
+
+#viewport-split-left {
+  width: 308px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  overflow-y: auto;
+  background-color: rgba(13, 17, 23, 0.6);
+  border-right: 1px solid var(--border-color);
+}
+
+#viewport-split-right {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+#viewport-split-right canvas {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+/* Docked mode panels: static layout inside the left split box */
+#viewport-split-left .create-poly-bar,
+#viewport-split-left .transform-bar {
+  position: static;
+  transform: none;
+  left: auto;
+  top: auto;
+  max-width: none;
+  width: 100%;
+  flex-shrink: 0;
+  animation: none;
+  flex-wrap: wrap;
+}
+
+/* Docked rows wrap inside the narrow column instead of overflowing */
+#viewport-split-left .ts-row,
+#viewport-split-left .create-poly-actions,
+#viewport-split-left .create-poly-chips {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+#viewport-split-left .ts-row-label {
+  width: 52px;
+}
+
+#viewport-split-left .ts-input {
+  width: 52px;
+}
+
+/* Docked grid controls: static card filling the left split width */
+#viewport-split-left .viewport-grid-controls {
+  position: static;
+  transform: none;
+  width: 100%;
+  max-height: none;
+  flex-shrink: 0;
+}
+
+/* Docked grid controls: compact 3-row horizontal layout.
+   Row 1: Grid checkbox + size select. Row 2: Y label + steppers + input.
+   Row 3: Reset + Snap side by side. Functionality unchanged. */
+#viewport-split-left .docked-grid-controls {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+#viewport-split-left .docked-grid-controls .toggle-label {
+  flex: 0 0 auto;
+}
+
+#viewport-split-left .docked-grid-controls .grid-size-select {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 26px;
+  font-size: 12px;
+}
+
+#viewport-split-left .docked-grid-controls .grid-divider {
+  display: none;
+}
+
+#viewport-split-left .docked-grid-controls .grid-y-control {
+  display: contents;
+}
+
+#viewport-split-left .docked-grid-controls .grid-y-label {
+  flex: 0 0 auto;
+}
+
+#viewport-split-left .docked-grid-controls .grid-y-input {
+  flex: 1 1 40px;
+  width: auto;
+  min-width: 0;
+  height: 26px;
+  font-size: 12px;
+}
+
+#viewport-split-left .docked-grid-controls #btn-grid-y-up,
+#viewport-split-left .docked-grid-controls #btn-grid-y-down {
+  flex: 0 0 auto;
+  width: auto;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+#viewport-split-left .docked-grid-controls .btn-grid-reset,
+#viewport-split-left .docked-grid-controls .btn-grid-snap {
+  flex: 1 1 40%;
+  width: auto;
+  height: 26px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 /* 3D HUD Tooltip */
 #hud-tooltip {
   position: absolute;
@@ -1702,6 +1831,27 @@ select.tileset-select:hover, select.tileset-select:focus {
 
 .ts-select:focus, .ts-select:hover {
   border-color: #a855f7;
+}
+
+.vertices-bar {
+  border-color: rgba(34, 211, 238, 0.5);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 0 12px rgba(34, 211, 238, 0.25);
+}
+
+.vertices-bar .ts-row-label {
+  color: #22d3ee;
+}
+
+.vertices-bar .ts-input:focus, .vertices-bar .ts-input:hover {
+  border-color: #22d3ee;
+}
+
+.vertices-badge {
+  background: rgba(34, 211, 238, 0.25) !important;
+  color: #22d3ee !important;
+  border: 1px solid rgba(34, 211, 238, 0.5);
+  border-radius: 4px;
+  padding: 1px 6px;
 }
 
 .asm-file-select {
